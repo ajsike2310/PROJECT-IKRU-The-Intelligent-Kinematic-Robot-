@@ -1,5 +1,599 @@
 {
-  "landmarks": [],
-  "sightings": [],
-  "lifetime_excursions": 15
+  "landmarks": [
+    {
+      "label": "hand",
+      "times_seen": 5,
+      "sessions": 3,
+      "first_seen": 1793555351.287392,
+      "last_seen": 1793560910.618528,
+      "near": [
+        "desk",
+        "object",
+        "mouse"
+      ],
+      "scene": "Hand reaching for object on desk"
+    },
+    {
+      "label": "desk",
+      "times_seen": 2,
+      "sessions": 1,
+      "first_seen": 1793560792.982274,
+      "last_seen": 1793560910.618528,
+      "near": [
+        "hand",
+        "object",
+        "mouse"
+      ],
+      "scene": "Hand reaching for object on desk"
+    },
+    {
+      "label": "keyboard",
+      "times_seen": 2,
+      "sessions": 1,
+      "first_seen": 1793560792.982274,
+      "last_seen": 1793560910.618528,
+      "near": [
+        "hand",
+        "desk",
+        "object"
+      ],
+      "scene": "Hand reaching for object on desk"
+    },
+    {
+      "label": "object",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560910.618528,
+      "last_seen": 1793560910.618528
+    },
+    {
+      "label": "mouse",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560910.618528,
+      "last_seen": 1793560910.618528,
+      "near": [
+        "hand",
+        "desk",
+        "object"
+      ],
+      "scene": "Hand reaching for object on desk"
+    },
+    {
+      "label": "device",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560867.0456328,
+      "last_seen": 1793560867.0456328,
+      "near": [
+        "hand"
+      ],
+      "scene": "Hand holding a small device"
+    },
+    {
+      "label": "floor",
+      "times_seen": 6,
+      "sessions": 5,
+      "first_seen": 1793554653.0163596,
+      "last_seen": 1793560835.1725478,
+      "near": [
+        "hand",
+        "drawer",
+        "door"
+      ],
+      "scene": "Hand opens a drawer"
+    },
+    {
+      "label": "door",
+      "times_seen": 6,
+      "sessions": 4,
+      "first_seen": 1793553370.1645277,
+      "last_seen": 1793560835.1725478,
+      "near": [
+        "hand",
+        "drawer",
+        "handle"
+      ],
+      "scene": "Hand opens a drawer"
+    },
+    {
+      "label": "drawer",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560835.1725478,
+      "last_seen": 1793560835.1725478,
+      "near": [
+        "hand",
+        "door",
+        "handle"
+      ],
+      "scene": "Hand opens a drawer"
+    },
+    {
+      "label": "handle",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560835.1725478,
+      "last_seen": 1793560835.1725478,
+      "near": [
+        "hand",
+        "drawer",
+        "door"
+      ],
+      "scene": "Hand opens a drawer"
+    },
+    {
+      "label": "robot",
+      "times_seen": 2,
+      "sessions": 2,
+      "first_seen": 1793560194.9470358,
+      "last_seen": 1793560792.982274,
+      "near": [
+        "desk",
+        "tool",
+        "screen"
+      ],
+      "scene": "Robot working on a desk"
+    },
+    {
+      "label": "tool",
+      "times_seen": 2,
+      "sessions": 2,
+      "first_seen": 1793559366.049353,
+      "last_seen": 1793560792.982274,
+      "near": [
+        "robot",
+        "desk",
+        "screen"
+      ],
+      "scene": "Robot working on a desk"
+    },
+    {
+      "label": "screen",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560792.982274,
+      "last_seen": 1793560792.982274,
+      "near": [
+        "robot",
+        "desk",
+        "tool"
+      ],
+      "scene": "Robot working on a desk"
+    },
+    {
+      "label": "wall",
+      "times_seen": 4,
+      "sessions": 3,
+      "first_seen": 1793553381.951291,
+      "last_seen": 1793560194.9470358,
+      "near": [
+        "robot",
+        "door",
+        "floor"
+      ],
+      "scene": "Robot inside a room"
+    },
+    {
+      "label": "object",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793560194.9470358,
+      "last_seen": 1793560194.9470358
+    },
+    {
+      "label": "appliance",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793559366.049353,
+      "last_seen": 1793559366.049353,
+      "near": [
+        "hand",
+        "tool",
+        "power outlet"
+      ],
+      "scene": "Hand holding tool near appliance"
+    },
+    {
+      "label": "power outlet",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793559366.049353,
+      "last_seen": 1793559366.049353,
+      "near": [
+        "hand",
+        "tool",
+        "appliance"
+      ],
+      "scene": "Hand holding tool near appliance"
+    },
+    {
+      "label": "cabinet",
+      "times_seen": 7,
+      "sessions": 2,
+      "first_seen": 1793554395.934846,
+      "last_seen": 1793555536.508335,
+      "near": [
+        "sink",
+        "light",
+        "countertop"
+      ],
+      "scene": "Indoor room with sink and cabinets"
+    },
+    {
+      "label": "sink",
+      "times_seen": 2,
+      "sessions": 2,
+      "first_seen": 1793554582.2358532,
+      "last_seen": 1793555536.508335,
+      "near": [
+        "cabinet",
+        "light",
+        "countertop"
+      ],
+      "scene": "Indoor room with sink and cabinets"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793555536.508335,
+      "last_seen": 1793555536.508335
+    },
+    {
+      "label": "countertop",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793555536.508335,
+      "last_seen": 1793555536.508335,
+      "near": [
+        "sink",
+        "cabinet",
+        "light"
+      ],
+      "scene": "Indoor room with sink and cabinets"
+    },
+    {
+      "label": "wheel",
+      "times_seen": 2,
+      "sessions": 2,
+      "first_seen": 1793554778.171826,
+      "last_seen": 1793555486.4043138,
+      "near": [
+        "cabinets",
+        "tiles",
+        "light"
+      ],
+      "scene": "an indoor room with a steering wheel and cabinets"
+    },
+    {
+      "label": "tiles",
+      "times_seen": 4,
+      "sessions": 2,
+      "first_seen": 1793554488.4500673,
+      "last_seen": 1793555486.4043138,
+      "near": [
+        "steering wheel",
+        "cabinets",
+        "light"
+      ],
+      "scene": "an indoor room with a steering wheel and cabinets"
+    },
+    {
+      "label": "cabinets",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793555486.4043138,
+      "last_seen": 1793555486.4043138,
+      "near": [
+        "steering wheel",
+        "tiles",
+        "light"
+      ],
+      "scene": "an indoor room with a steering wheel and cabinets"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793555486.4043138,
+      "last_seen": 1793555486.4043138
+    },
+    {
+      "label": "lamp",
+      "times_seen": 4,
+      "sessions": 3,
+      "first_seen": 1793553370.1645277,
+      "last_seen": 1793555428.832625,
+      "near": [
+        "book"
+      ],
+      "scene": "dimly lit room with dark flooring"
+    },
+    {
+      "label": "book",
+      "times_seen": 2,
+      "sessions": 2,
+      "first_seen": 1793554551.9943826,
+      "last_seen": 1793555428.832625,
+      "near": [
+        "lamp"
+      ],
+      "scene": "dimly lit room with dark flooring"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554778.171826,
+      "last_seen": 1793554778.171826
+    },
+    {
+      "label": "chair",
+      "times_seen": 3,
+      "sessions": 1,
+      "first_seen": 1793554395.934846,
+      "last_seen": 1793554701.3171427,
+      "near": [
+        "cabinet",
+        "light",
+        "tiles"
+      ],
+      "scene": "A room with tiled floors and furniture"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554701.3171427,
+      "last_seen": 1793554701.3171427
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554653.0163596,
+      "last_seen": 1793554653.0163596
+    },
+    {
+      "label": "towel",
+      "times_seen": 2,
+      "sessions": 1,
+      "first_seen": 1793554513.9022439,
+      "last_seen": 1793554582.2358532,
+      "near": [
+        "sink",
+        "mirror",
+        "light"
+      ],
+      "scene": "Bathroom interior with sink and mirror"
+    },
+    {
+      "label": "mirror",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554582.2358532,
+      "last_seen": 1793554582.2358532,
+      "near": [
+        "sink",
+        "towel",
+        "light"
+      ],
+      "scene": "Bathroom interior with sink and mirror"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554582.2358532,
+      "last_seen": 1793554582.2358532
+    },
+    {
+      "label": "phone",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554551.9943826,
+      "last_seen": 1793554551.9943826,
+      "near": [
+        "lamp",
+        "book",
+        "door"
+      ],
+      "scene": "Person's hand holding an object in a brightly lit room"
+    },
+    {
+      "label": "table",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554551.9943826,
+      "last_seen": 1793554551.9943826,
+      "near": [
+        "phone",
+        "lamp",
+        "book"
+      ],
+      "scene": "Person's hand holding an object in a brightly lit room"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554513.9022439,
+      "last_seen": 1793554513.9022439
+    },
+    {
+      "label": "person",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554395.934846,
+      "last_seen": 1793554395.934846,
+      "near": [
+        "cabinet",
+        "chair",
+        "light"
+      ],
+      "scene": "Indoor room with person, cabinets, and chair"
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793554395.934846,
+      "last_seen": 1793554395.934846
+    },
+    {
+      "label": "light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793553444.418662,
+      "last_seen": 1793553444.418662
+    },
+    {
+      "label": "ceiling light",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793553381.951291,
+      "last_seen": 1793553381.951291,
+      "near": [
+        "door",
+        "wall"
+      ],
+      "scene": "dimly lit room with ceiling light"
+    },
+    {
+      "label": "bed",
+      "times_seen": 1,
+      "sessions": 1,
+      "first_seen": 1793553370.1645277,
+      "last_seen": 1793553370.1645277,
+      "near": [
+        "lamp",
+        "door"
+      ],
+      "scene": "Dimly lit room with a bed and a bright light"
+    }
+  ],
+  "sightings": [
+    {
+      "t": 1793554701.3171427,
+      "scene": "A room with tiled floors and furniture",
+      "objects": [
+        "cabinet",
+        "light",
+        "tiles",
+        "chair"
+      ]
+    },
+    {
+      "t": 1793554778.171826,
+      "scene": "a dimly lit room with a wheel, bright light, and cabinets",
+      "objects": [
+        "wheel",
+        "light",
+        "cabinet",
+        "floor"
+      ]
+    },
+    {
+      "t": 1793555351.287392,
+      "scene": "A hand gesture in front of a tiled floor",
+      "objects": [
+        "hand",
+        "tile floor",
+        "cabinet"
+      ]
+    },
+    {
+      "t": 1793555428.832625,
+      "scene": "dimly lit room with dark flooring",
+      "objects": [
+        "lamp",
+        "book"
+      ]
+    },
+    {
+      "t": 1793555486.4043138,
+      "scene": "an indoor room with a steering wheel and cabinets",
+      "objects": [
+        "steering wheel",
+        "cabinets",
+        "tiles",
+        "light"
+      ]
+    },
+    {
+      "t": 1793555536.508335,
+      "scene": "Indoor room with sink and cabinets",
+      "objects": [
+        "sink",
+        "cabinet",
+        "light",
+        "countertop"
+      ]
+    },
+    {
+      "t": 1793559366.049353,
+      "scene": "Hand holding tool near appliance",
+      "objects": [
+        "hand",
+        "tool",
+        "appliance",
+        "power outlet",
+        "floor"
+      ]
+    },
+    {
+      "t": 1793560194.9470358,
+      "scene": "Robot inside a room",
+      "objects": [
+        "robot",
+        "door",
+        "floor",
+        "wall",
+        "object"
+      ]
+    },
+    {
+      "t": 1793560792.982274,
+      "scene": "Robot working on a desk",
+      "objects": [
+        "robot",
+        "desk",
+        "tool",
+        "screen",
+        "keyboard"
+      ]
+    },
+    {
+      "t": 1793560835.1725478,
+      "scene": "Hand opens a drawer",
+      "objects": [
+        "hand",
+        "drawer",
+        "door",
+        "handle",
+        "floor"
+      ]
+    },
+    {
+      "t": 1793560867.0456328,
+      "scene": "Hand holding a small device",
+      "objects": [
+        "hand",
+        "device"
+      ]
+    },
+    {
+      "t": 1793560910.618528,
+      "scene": "Hand reaching for object on desk",
+      "objects": [
+        "hand",
+        "desk",
+        "object",
+        "mouse",
+        "keyboard"
+      ]
+    }
+  ],
+  "lifetime_excursions": 22
 }

@@ -40,8 +40,14 @@ class RobotController:
         self.ws = None
         self.connected = False
         self._running = True
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()          # guards sends / ws swaps
         self._connect_lock = threading.Lock()
+        # Sensor state cached by the receive thread (the firmware streams it ~16x/s)
+        self._state = (-1.0, None)             # (distance_cm, front_cliff)
+        self._state_t = 0.0                    # monotonic time of the last state message
+        self._state_event = threading.Event()  # set on every state message
+        self._streaming = False                # firmware streams (newer builds); enables silence detection
+        self.cliff_reading = (None, None)      # (front cliff sensor cm, its edge limit cm)
 
         if connect_now:
             self._connect(silent=False)
@@ -82,6 +88,8 @@ class RobotController:
                 self.ws = new_ws
                 self.ip = result.ip
                 self.connected = True
+                self._streaming = False
+            threading.Thread(target=self._recv_loop, args=(new_ws,), daemon=True, name="ikru-robot-rx").start()
             print(f"[Robot] Connected to {result.describe()}")
 
             if self.on_connect:
@@ -90,6 +98,59 @@ class RobotController:
                 except Exception as e:
                     print(f"[Robot] on_connect callback error: {e}")
             return True
+
+    # esp_reset_reason_t values worth naming; others print as their number
+    RESET_REASONS = {1: "power-on", 3: "software restart", 4: "CRASH (panic)", 5: "watchdog",
+                     6: "task watchdog", 7: "watchdog", 9: "BROWNOUT (battery/power dip)"}
+
+    # Silence this long = robot gone. 2 s tore down healthy links: the IKRU-CAM hub stalls for
+    # seconds while the robot stays up. A real reboot still shows sooner, as a socket error.
+    STREAM_SILENCE_S = 8.0
+
+    def _recv_loop(self, ws):
+        """The only reader of the socket (pattern from reachy_mini's WSClient): caches sensor
+        state, logs the boot greeting, and drops the link when a streaming robot goes quiet."""
+        import json
+        try:
+            ws.settimeout(0.5)
+        except Exception:
+            pass
+        while self._running and self.ws is ws:
+            try:
+                raw = ws.recv()
+            except websocket.WebSocketTimeoutException:
+                if self._streaming and time.monotonic() - self._state_t > self.STREAM_SILENCE_S:
+                    print(f"[Robot] {self.ip} went silent. Reconnecting in background...")
+                    break
+                continue
+            except Exception as e:
+                if self.ws is ws:
+                    print(f"[Robot] Lost link to {self.ip} ({e}). Reconnecting in background...")
+                break
+            try:
+                data = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            kind = data.get("type")
+            if kind == "distance":
+                cliff = data.get("cliff")
+                self._state = (float(data.get("cm", -1.0)), None if cliff is None else bool(cliff))
+                # Raw cliff-sensor reading, for logs: tells a real edge from a bad reading
+                self.cliff_reading = (data.get("cliff_cm"), data.get("cliff_limit"))
+                self._state_t = time.monotonic()
+                self._state_event.set()
+                self._streaming = True
+            elif kind == "hello":
+                print(f"[Robot] {self._boot_note(data)}")
+        if self.ws is ws:
+            self._handle_disconnect()
+
+    def _boot_note(self, hello):
+        """'robot rebooted 4 s ago (BROWNOUT ...)' vs 'robot up 900 s': tells a reboot from a Wi-Fi drop."""
+        up = int(hello.get("uptime_s", 0))
+        code = hello.get("reset_reason")
+        reason = self.RESET_REASONS.get(code, f"reset code {code}")
+        return f"robot rebooted {up} s ago ({reason})" if up < 60 else f"robot up {up} s"
 
     def _handle_disconnect(self):
         with self._lock:
@@ -148,6 +209,9 @@ class RobotController:
 
         while remaining > 0:
             if check_proximity and hasattr(self, "proximity_monitor") and self.proximity_monitor:
+                if self.proximity_monitor.is_cliff():
+                    print("[Robot] Table edge ahead! Aborting forward movement.")
+                    return  # firmware is backing away on its own; no point sending STOP
                 dist = self.proximity_monitor.get_distance()
                 if 0.0 < dist < 12.0:
                     print(f"[Robot] Obstacle detected at {dist:.1f} cm! Pausing forward movement...")
@@ -217,40 +281,28 @@ class RobotController:
         return runner.play_sequence(sequence_name_or_list)
 
     # Distance & Obstacle Avoidance Commands
+    STATE_FRESH_S = 0.5
+
     def get_distance(self, timeout=1.2) -> float:
         """
         Queries the ESP32 for the current ultrasonic distance in centimeters.
         Returns distance in cm (e.g. 25.4), or -1.0 if sensor timed out or offline.
         """
-        if not self.connected or not self.ws:
-            return -1.0
-        try:
-            with self._lock:
-                if not (self.connected and self.ws):
-                    return -1.0
-                self.ws.send("GET_DISTANCE")
-                self.ws.settimeout(timeout)
-                start_t = time.time()
-                while time.time() - start_t < timeout:
-                    reply = self.ws.recv()
-                    if not reply:
-                        continue
-                    if "distance" in reply:
-                        import json
-                        data = json.loads(reply)
-                        # Skip obstacle_alert/obstacle_blocked broadcasts ("distance_cm")
-                        if data.get("type") != "distance":
-                            continue
-                        return float(data.get("cm", -1.0))
-        except Exception:
-            pass
-        finally:
-            try:
-                if self.ws:
-                    self.ws.settimeout(self.ping_timeout)
-            except Exception:
-                pass
-        return -1.0
+        return self.get_sensors(timeout)[0]
+
+    def get_sensors(self, timeout=1.2):
+        """(distance_cm or -1.0, front_cliff True/False or None if unknown).
+        Streaming firmware: returns the cached state at once, no network round trip.
+        Older firmware: asks with GET_DISTANCE and waits for the receive thread to cache the reply."""
+        if not self.connected:
+            return -1.0, None
+        if time.monotonic() - self._state_t < self.STATE_FRESH_S:
+            return self._state
+        self._state_event.clear()
+        self.send("GET_DISTANCE")
+        if self._state_event.wait(timeout):
+            return self._state
+        return -1.0, None
 
     def set_speed(self, pct: int):
         """Sets drive speed for all subsequent moves (30-100%). Older firmware ignores it."""

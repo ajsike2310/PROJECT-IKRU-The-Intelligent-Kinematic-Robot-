@@ -196,13 +196,15 @@ class ChatEngine:
                 return raw
             return ""
 
+        # No num_ctx here: a value different from the loaded model's makes Ollama reload it
+        options = {"num_predict": 90, "temperature": 0.7}
         try:
             try:
                 stream = ollama.chat(
                     model=self.model,
                     messages=self.messages,
                     stream=True,
-                    options={"num_predict": 90, "num_ctx": 1024, "temperature": 0.7}
+                    options=options,
                 )
             except Exception as e:
                 fallback = getattr(config, 'OLLAMA_FALLBACK_MODEL', self.model)
@@ -212,7 +214,7 @@ class ChatEngine:
                     model=self.model,
                     messages=self.messages,
                     stream=True,
-                    options={"num_predict": 90, "num_ctx": 1024, "temperature": 0.7}
+                    options=options,
                 )
             for chunk in stream:
                 token = chunk.get("message", {}).get("content", "")

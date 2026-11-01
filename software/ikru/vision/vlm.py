@@ -9,18 +9,34 @@ class VLMClient:
     On-demand Vision-Language Model interface for querying camera snapshots via Ollama.
     """
 
-    def __init__(self, model="qwen3-vl:4b"):
+    def __init__(self, model="qwen3-vl:4b", keep_alive="30m"):
         self.model = model
+        # Ollama unloads after 5 min by default; reloading this model cost ~10 s on the next question
+        self.keep_alive = keep_alive
 
-    def describe_scene(self, jpeg_bytes, custom_prompt=None):
+    def warm_up(self):
+        """Loads the model at startup so the first camera question doesn't pay the ~6 s load."""
+        try:
+            ollama.generate(model=self.model, prompt="", keep_alive=self.keep_alive)
+            print(f"[VLM] {self.model} loaded and kept warm ({self.keep_alive}).")
+        except Exception as e:
+            print(f"[VLM] Warm-up skipped ({e}).")
+
+    def describe_scene(self, jpeg_bytes, custom_prompt=None, question=None):
         """
         Sends a single un-annotated JPEG snapshot to the local VLM.
+        `question` is the user's own words: a generic description rarely contains the detail
+        they asked about (e.g. how many fingers), so the VLM answers it first.
         Returns a concise 1-2 sentence description, or None if unavailable.
         """
         if not jpeg_bytes:
             return None
 
-        prompt = custom_prompt or (
+        ask_first = (
+            f'The user asks: "{question}". First answer that exactly from the image '
+            "(count carefully if it asks how many). Then, "
+        ) if question else ""
+        prompt = custom_prompt or ask_first + (
             "Describe what you see in the image in 1-2 short sentences. "
             "Focus on people, clothing colors, objects, and setting. Be factual and concise. "
             "There is a 5x5 white grid drawn over the image. Use this grid to estimate how close "
@@ -32,7 +48,7 @@ class VLMClient:
             res = ollama.generate(
                 model=self.model,
                 prompt=prompt,
-                images=[jpeg_bytes]
+                images=[jpeg_bytes], keep_alive=self.keep_alive
             )
             return res.response.strip()
         except Exception as e:
@@ -58,7 +74,7 @@ class VLMClient:
             res = ollama.generate(
                 model=self.model,
                 prompt=prompt,
-                images=[jpeg_bytes],
+                images=[jpeg_bytes], keep_alive=self.keep_alive,
                 format="json",
             )
             raw = res.response.strip()
@@ -103,7 +119,7 @@ class VLMClient:
         )
 
         try:
-            res = ollama.generate(model=self.model, prompt=prompt, images=[jpeg_bytes], format="json")
+            res = ollama.generate(model=self.model, prompt=prompt, images=[jpeg_bytes], keep_alive=self.keep_alive, format="json")
             raw = res.response.strip()
         except Exception as e:
             print(f"[VLM] Target classification failed: {e}")

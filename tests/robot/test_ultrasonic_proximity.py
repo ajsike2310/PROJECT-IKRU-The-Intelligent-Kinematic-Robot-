@@ -23,11 +23,11 @@ class FakeRobot:
         self.distances = list(distances)
         self.calls = []
 
-    def get_distance(self, timeout=0.6):
-        # Hold the last reading once the script is exhausted.
+    def get_sensors(self, timeout=0.6):
+        # Hold the last reading once the script is exhausted. No cliff sensor -> None.
         if len(self.distances) > 1:
-            return self.distances.pop(0)
-        return self.distances[0]
+            return self.distances.pop(0), None
+        return self.distances[0], None
 
     def __getattr__(self, name):
         # stop(), scared(), gasp(), backward(), surprised(), ... -> record the call
@@ -122,11 +122,11 @@ def test_sensor_errors_do_not_kill_the_loop():
     class FlakyRobot(FakeRobot):
         n = 0
 
-        def get_distance(self, timeout=0.6):
+        def get_sensors(self, timeout=0.6):
             FlakyRobot.n += 1
             if FlakyRobot.n < 3:
                 raise OSError("socket glitch")
-            return 50.0
+            return 50.0, None
 
     robot = FlakyRobot([50.0])
     mon = ProximityMonitor(robot, poll_interval=0.02)

@@ -63,6 +63,9 @@ class FakeProximity:
     def get_distance(self):
         return self.distance
 
+    def is_cliff(self):
+        return False
+
     def get_sensor_context(self):
         return None
 
@@ -304,10 +307,16 @@ def test_get_distance_skips_obstacle_alert():
             pass
 
         def recv(self):
+            if not self.replies:
+                time.sleep(0.05)
+                raise websocket.WebSocketTimeoutException("timeout")
             return self.replies.pop(0)
 
+    import websocket
     robot = RobotController(connect_now=False, auto_reconnect=False)
     robot.ws, robot.connected = FakeWS(), True
+    # Replies are read by the controller's receive thread (it owns the socket)
+    threading.Thread(target=robot._recv_loop, args=(robot.ws,), daemon=True).start()
     try:
         assert robot.get_distance(timeout=0.5) == 42.0
     finally:

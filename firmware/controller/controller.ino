@@ -99,7 +99,7 @@ const unsigned long PC_LOST_MS = 3000;
 //   IN1 = GPIO26, IN2 = GPIO27  -> left motor  (OUT1 / OUT2)
 //   IN3 = GPIO14, IN4 = GPIO12  -> right motor (OUT3 / OUT4)
 //   EEP = GPIO13  (nSLEEP: HIGH = driver awake)
-//   ULT = GPIO32  (nFAULT, optional: LOW on over-current / over-heat / low VM)
+//   ULT (nFAULT) is no longer wired: GPIO32/33 now belong to the front cliff sensor
 // Speed = PWM on the IN pins:
 //   forward IN_A=PWM IN_B=0 | reverse IN_A=0 IN_B=PWM | brake IN_A=IN_B=1 | coast both 0
 #define MOTOR_IN1 26
@@ -107,20 +107,17 @@ const unsigned long PC_LOST_MS = 3000;
 #define MOTOR_IN3 14
 #define MOTOR_IN4 12
 #define MOTOR_EEP 13
-#define MOTOR_EEP_ALT 33   // old second enable line; kept HIGH so either EEP wiring works
-#define MOTOR_FAULT 32
 
 const uint32_t MOTOR_PWM_FREQ = 20000;  // 20 kHz: silent, within DRV8833 limits
 const uint8_t  MOTOR_PWM_BITS = 8;
 int motorSpeedPct = 100;                // drive speed for all moves (0-100)
-bool motorFaultActive = false;
 
 // ============================================================
 // ULTRASONIC SENSOR (HC-SR04 / HC-SR04P)
 // ============================================================
 
-#define TRIG_PIN 18
-#define ECHO_PIN 19
+#define TRIG_PIN 23
+#define ECHO_PIN 34   // input-only pin, no boot role (needs no pull-up, fine for HC-SR04 echo)
 
 float currentDistanceCm = 999.0;
 float obstacleThresholdCm = 12.0;
@@ -128,6 +125,30 @@ bool safetyBrakeEnabled = true;
 bool isMovingForward = false;
 unsigned long lastSonarTime = 0;
 const unsigned long SONAR_INTERVAL_MS = 60;
+
+// Cliff (table edge) sensors: HC-SR04s pointing DOWN at the table.
+// Reading above CLIFF_CM (or no echo) = edge. ECHO is 5 V: use a divider.
+#define FRONT_CLIFF_TRIG 32
+#define FRONT_CLIFF_ECHO 33
+#define BACK_CLIFF_TRIG 18
+#define BACK_CLIFF_ECHO 19
+const float CLIFF_CM = 8.0;   // fallback limit when boot calibration fails
+const float CLIFF_MARGIN_CM = 3.5;  // edge = calibrated safe distance + this
+// shortcut: front sensor is mounted ~2 cm off the table, inside the HC-SR04 blind zone, so readings
+// down to 1 cm count as table. If it ever reads ~2 cm over an edge, raise it to >= 3 cm and set this back to 2.5.
+const float CLIFF_MIN_CM = 1.0;
+float frontCliffCm = CLIFF_CM;      // overwritten by calibrateCliffSensors() at boot
+float backCliffCm = CLIFF_CM;
+float frontCm = 0, backCm = 0;      // last raw cliff readings (999 = no echo)
+bool frontCliff = false;
+bool backCliff = false;
+const unsigned long CLIFF_CLEAR_MS = 300;       // keep escaping this long after the table is seen again
+const unsigned long CLIFF_MAX_ESCAPE_MS = 2000; // safety cap per edge; tune on the real table
+int cliffEscapeDir = 0;                         // 0 idle, -1 reversing (front edge), 1 forward (back edge)
+unsigned long cliffEscapeClearAt = 0;
+unsigned long cliffEscapeDeadline = 0;
+bool cliffEscapeGaveUp = false;                 // capped out with the edge still showing
+bool isMovingBackward = false;
 
 // ============================================================
 // FORKLIFT SERVO (hobby servo, 50 Hz PWM, signal on GPIO 15)
@@ -145,9 +166,11 @@ int forkAngle = FORK_MIN_DEG;
 
 void stopMotors();
 void driveMotors(int leftPct, int rightPct);
-void checkMotorFault();
 void forkWrite(int deg);
 void updateUltrasonic();
+void updateCliffSensors();
+void calibrateCliffSensors();
+void updateCliffEscape(unsigned long now);
 
 // ============================================================
 // SMARTELEX DIGITAL SPEAKER / R2-D2 DROID AUDIO (PWM GLISSANDO)
@@ -346,7 +369,6 @@ const unsigned long START_PAUSE = 600;
 // Pause after message finishes scrolling before exit animation
 const unsigned long END_PAUSE = 400;
 
-unsigned long lastScrollUpdate = 0;
 
 unsigned long speechStartTime = 0;
 
@@ -712,7 +734,6 @@ void oledMessage(String text) {
 
     scrollY            = 64;
     speechStartTime    = millis();
-    lastScrollUpdate   = millis();
     speechFinishedTime = 0;
     oledMode           = OLED_SPEAKING;
     return;
@@ -735,7 +756,6 @@ void oledMessage(String text) {
   speechBoxAnimStart  = millis();
 
   speechStartTime    = millis();
-  lastScrollUpdate   = millis();
   speechFinishedTime = 0;
 }
 
@@ -890,13 +910,11 @@ void updateSpeechScroll() {
   }
 
   // ----------------------------------------------------------
-  // SCROLL TEXT UP ONE PIXEL EACH TICK
+  // SCROLL BY ELAPSED TIME (1 px per SCROLL_SPEED ms), not 1 px per loop pass:
+  // a slow pass used to slow the text down and the PC's timing (protocol.py) drifted off
   // ----------------------------------------------------------
 
-  if (now - lastScrollUpdate >= SCROLL_SPEED) {
-    lastScrollUpdate = now;
-    scrollY--;
-  }
+  scrollY = 64 - (int)((now - speechStartTime - START_PAUSE) / SCROLL_SPEED);
 }
 
 // ============================================================
@@ -1032,6 +1050,9 @@ void applyNewWiFi(String new_ssid, String new_pass) {
   delay(500);
 
   WiFi.mode(WIFI_STA);
+  // Modem sleep (ESP32 default) dozes the radio between AP beacons: PC commands wait for the
+  // next wake-up and the link stalls for seconds. The head unit disables it too.
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(true);
 
@@ -1747,6 +1768,7 @@ float getMedianDistance() {
 
 void updateUltrasonic() {
   unsigned long now = millis();
+  updateCliffEscape(now);  // every loop pass, so the back-up/turn timing stays tight
   if (now - lastSonarTime < SONAR_INTERVAL_MS) {
     return;
   }
@@ -1761,8 +1783,9 @@ void updateUltrasonic() {
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
 
-  // Measure pulse duration (timeout = 25000 us = ~400 cm max range)
-  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 25000);
+  // Timeout 6000 us = ~100 cm. pulseIn blocks the whole loop (WebSocket, OLED, scroll) until it
+  // returns, and an open desk always hits the timeout, so 400 cm cost 25 ms every ping.
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 6000);
 
   float rawDistance = 999.0;
   if (duration > 0) {
@@ -1795,6 +1818,119 @@ void updateUltrasonic() {
     emotionWorried();
     player.playEmotion("worried", 0.6);
   }
+
+  updateCliffSensors();
+
+  // Stream sensor state (5 Hz) instead of answering a PC poll: the PC caches it from one
+  // receive thread. 5 Hz is plenty since the cliff escape runs here; it keeps air time low on
+  // the IKRU-CAM hub, which also carries the video stream. GET_DISTANCE still works.
+  static unsigned long lastStateSent = 0;
+  if (webSocket.connectedClients() > 0 && now - lastStateSent >= 200) {
+    lastStateSent = now;
+    String state = "{\"type\":\"distance\",\"cm\":" + String(currentDistanceCm, 1) +
+                   ",\"cliff\":" + (frontCliff ? "true" : "false") +
+                   ",\"cliff_cm\":" + String(frontCm, 1) + ",\"cliff_limit\":" + String(frontCliffCm, 1) + "}";
+    webSocket.broadcastTXT(state);
+  }
+}
+
+// Distance in cm, 999 when no echo came back
+float readCliffCm(int trig, int echo) {
+  digitalWrite(trig, LOW);
+  delayMicroseconds(4);
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  unsigned long us = pulseIn(echo, HIGH, 3000);  // ~50 cm: anything farther is a cliff anyway
+  return us == 0 ? 999.0 : (us * 0.0343) / 2.0;
+}
+
+// Each sensor sits at its own height, so measure the table at boot:
+// limit = median of 5 safe readings + CLIFF_MARGIN_CM. Keep the robot on the table at power-up.
+void calibrateCliff(int trig, int echo, const char *name, float &limit) {
+  float r[5];
+  for (int i = 0; i < 5; i++) {
+    r[i] = readCliffCm(trig, echo);
+    delay(60);
+  }
+  for (int i = 1; i < 5; i++) {
+    float k = r[i];
+    int j = i - 1;
+    while (j >= 0 && r[j] > k) { r[j + 1] = r[j]; j--; }
+    r[j + 1] = k;
+  }
+  // A downward sensor over a table can't read far: reject junk/no-echo and keep the CLIFF_CM default
+  if (r[2] >= CLIFF_MIN_CM && r[2] <= 30.0) {
+    limit = r[2] + CLIFF_MARGIN_CM;
+    Serial.printf("[CLIFF] %s safe %.1f cm -> edge above %.1f cm\n", name, r[2], limit);
+  } else if (r[2] < CLIFF_MIN_CM) {
+    Serial.printf("[CLIFF] %s calibration FAILED (read %.1f cm): inside the HC-SR04 blind zone, mount it higher (>= 3 cm) or check it isn't seeing the chassis\n", name, r[2]);
+  } else {
+    Serial.printf("[CLIFF] %s calibration FAILED (read %.1f cm): no echo, check wiring / 5V / echo divider\n", name, r[2]);
+  }
+}
+
+void calibrateCliffSensors() {
+  calibrateCliff(FRONT_CLIFF_TRIG, FRONT_CLIFF_ECHO, "front", frontCliffCm);
+}
+
+// Edge = past the limit, no echo, or a blind-zone reading (the sensor can't actually see the table)
+bool isCliff(float cm, float limit) {
+  return cm < CLIFF_MIN_CM || cm > limit;
+}
+
+void updateCliffSensors() {
+  frontCm = readCliffCm(FRONT_CLIFF_TRIG, FRONT_CLIFF_ECHO);
+  bool front = isCliff(frontCm, frontCliffCm);
+  // shortcut: back sensor ignored until its wiring is fixed; restore the read + isCliff() check then
+  backCm = 0;
+  bool back = false;
+
+  if (front != frontCliff || back != backCliff) {
+    Serial.printf("[CLIFF] front: %s (%.1f cm, limit %.1f)  back: %s\n",
+                  front ? "STOP" : "safe", frontCm, frontCliffCm, back ? "STOP" : "safe");
+  }
+  frontCliff = front;
+  backCliff = back;
+  if (!frontCliff && !backCliff) cliffEscapeGaveUp = false;   // sensor saw table again: re-arm
+
+  // Emergency stop + escape, whatever the robot is doing (driving, turning, standing still):
+  // front edge -> reverse, back edge -> drive forward, until that side sees table again.
+  unsigned long now = millis();
+  int dir = frontCliff ? -1 : (backCliff ? 1 : 0);
+  if (dir != 0 && cliffEscapeDir == 0 && !cliffEscapeGaveUp) {
+    stopMotors();   // brake first
+    cliffEscapeDir = dir;
+    cliffEscapeDeadline = now + CLIFF_MAX_ESCAPE_MS;
+    String alert = String("{\"event\":\"cliff_alert\",\"side\":\"") + (dir < 0 ? "front" : "back") + "\"}";
+    webSocket.broadcastTXT(alert);
+    emotionScared();
+    player.playEmotion("worried", 0.6);
+  }
+  // Keep going while the edge is still under the sensor; finish CLIFF_CLEAR_MS after it clears
+  if (cliffEscapeDir != 0 && (cliffEscapeDir < 0 ? frontCliff : backCliff)) {
+    cliffEscapeClearAt = now + CLIFF_CLEAR_MS;
+  }
+}
+
+// Runs every loop pass and re-drives the motors, so nothing cuts the escape short: the PC hears
+// about the cliff ~200 ms late, and its drive loops' STOP used to cancel it after a twitch.
+void updateCliffEscape(unsigned long now) {
+  if (cliffEscapeDir == 0) return;
+  bool safe = (long)(now - cliffEscapeClearAt) >= 0;
+  bool timedOut = (long)(now - cliffEscapeDeadline) >= 0;
+  if (safe || timedOut) {
+    // Timed out with the edge still showing: a stuck sensor could otherwise reverse the robot off
+    // the far side (back sensor ignored). Stay stopped until the sensor reads table again.
+    if (timedOut && !safe) {
+      cliffEscapeGaveUp = true;
+      Serial.println("[CLIFF] escape timed out, edge still showing - stopped (check the cliff sensor)");
+    }
+    cliffEscapeDir = 0;
+    stopMotors();
+    return;
+  }
+  driveMotors(cliffEscapeDir * motorSpeedPct, cliffEscapeDir * motorSpeedPct);
 }
 
 // ============================================================
@@ -1805,17 +1941,13 @@ void setup() {
 
   // Motor driver (DRV8833): keep it asleep until the IN pins are held in brake
   pinMode(MOTOR_EEP, OUTPUT);
-  pinMode(MOTOR_EEP_ALT, OUTPUT);
   digitalWrite(MOTOR_EEP, LOW);
-  digitalWrite(MOTOR_EEP_ALT, LOW);
-  pinMode(MOTOR_FAULT, INPUT_PULLUP);
   ledcAttach(MOTOR_IN1, MOTOR_PWM_FREQ, MOTOR_PWM_BITS);
   ledcAttach(MOTOR_IN2, MOTOR_PWM_FREQ, MOTOR_PWM_BITS);
   ledcAttach(MOTOR_IN3, MOTOR_PWM_FREQ, MOTOR_PWM_BITS);
   ledcAttach(MOTOR_IN4, MOTOR_PWM_FREQ, MOTOR_PWM_BITS);
   stopMotors();
   digitalWrite(MOTOR_EEP, HIGH);
-  digitalWrite(MOTOR_EEP_ALT, HIGH);
 
   // Forklift servo: start fully lowered
   ledcAttach(FORK_PIN, FORK_PWM_FREQ, FORK_PWM_BITS);
@@ -1826,8 +1958,17 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   digitalWrite(TRIG_PIN, LOW);
 
+  // Cliff sensor pins
+  pinMode(FRONT_CLIFF_TRIG, OUTPUT);
+  pinMode(FRONT_CLIFF_ECHO, INPUT);
+  pinMode(BACK_CLIFF_TRIG, OUTPUT);
+  pinMode(BACK_CLIFF_ECHO, INPUT);
+  digitalWrite(FRONT_CLIFF_TRIG, LOW);
+  digitalWrite(BACK_CLIFF_TRIG, LOW);
+
   // Serial
   Serial.begin(115200);
+  calibrateCliffSensors();
   Serial.println();
   Serial.println("==============================");
   Serial.println("       IKRU STARTING");
@@ -1848,6 +1989,9 @@ void setup() {
   // WiFi: start joining the IKRU-CAM hub. The setup screen (loop) animates
   // each stage and falls back to the saved network if the hub never appears.
   WiFi.mode(WIFI_STA);
+  // Modem sleep (ESP32 default) dozes the radio between AP beacons: PC commands wait for the
+  // next wake-up and the link stalls for seconds. The head unit disables it too.
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(true);
 
@@ -1904,9 +2048,6 @@ void loop() {
 
   // Ultrasonic distance measurement & obstacle safety brake
   updateUltrasonic();
-
-  // DRV8833 nFAULT line
-  checkMotorFault();
 
   // Non-blocking R2-D2 glissando audio sequencer
   player.update();
@@ -1977,9 +2118,15 @@ void webSocketEvent(uint8_t client, WStype_t type, uint8_t *payload,
   switch (type) {
 
     // CONNECTED
-  case WStype_CONNECTED:
+  case WStype_CONNECTED: {
     Serial.println("Client Connected");
+    // Lets the PC tell a Wi-Fi drop (long uptime) from a reboot, and why it rebooted
+    // (esp_reset_reason_t: 1 power-on, 4 panic/crash, 5-7 watchdog, 9 brownout).
+    String hello = "{\"type\":\"hello\",\"uptime_s\":" + String(millis() / 1000) +
+                   ",\"reset_reason\":" + String((int)esp_reset_reason()) + "}";
+    webSocket.sendTXT(client, hello);
     break;
+  }
 
     // DISCONNECTED
   case WStype_DISCONNECTED:
@@ -1993,7 +2140,18 @@ void webSocketEvent(uint8_t client, WStype_t type, uint8_t *payload,
     cmd.trim();
 
     if (cmd.equalsIgnoreCase("GET_DISTANCE")) {
-      String reply = "{\"type\":\"distance\",\"cm\":" + String(currentDistanceCm, 1) + "}";
+      String reply = "{\"type\":\"distance\",\"cm\":" + String(currentDistanceCm, 1) +
+                     ",\"cliff\":" + (frontCliff ? "true" : "false") + "}";
+      webSocket.sendTXT(client, reply);
+      return;
+    }
+
+    if (cmd.equalsIgnoreCase("GET_CLIFF")) {
+      String reply = String("{\"type\":\"cliff\",\"front\":") + (frontCliff ? "true" : "false") +
+                     ",\"back\":" + (backCliff ? "true" : "false") +
+                     ",\"front_cm\":" + String(frontCm, 1) + ",\"back_cm\":" + String(backCm, 1) +
+                     ",\"front_limit_cm\":" + String(frontCliffCm, 1) +
+                     ",\"back_limit_cm\":" + String(backCliffCm, 1) + "}";
       webSocket.sendTXT(client, reply);
       return;
     }
@@ -2096,7 +2254,8 @@ void parseCommand(String input) {
 
   if (input == "GET_DISTANCE") {
     Serial.printf("[SONAR] Distance: %.1f cm\n", currentDistanceCm);
-    String reply = "{\"type\":\"distance\",\"cm\":" + String(currentDistanceCm, 1) + "}";
+    String reply = "{\"type\":\"distance\",\"cm\":" + String(currentDistanceCm, 1) +
+                     ",\"cliff\":" + (frontCliff ? "true" : "false") + "}";
     webSocket.broadcastTXT(reply);
     return;
   }
@@ -2381,7 +2540,15 @@ void moveForward() {
     return;
   }
 
+  if (frontCliff || cliffEscapeDir != 0) {
+    Serial.println("[CLIFF] Cannot move forward: table edge ahead!");
+    stopMotors();
+    webSocket.broadcastTXT("{\"event\":\"cliff_alert\",\"side\":\"front\"}");
+    return;
+  }
+
   isMovingForward = true;
+  isMovingBackward = false;
   driveMotors(motorSpeedPct, motorSpeedPct);
 
   Serial.println("Moving Forward");
@@ -2392,7 +2559,15 @@ void moveForward() {
 // ============================================================
 
 void moveBackward() {
+  if (backCliff) {
+    Serial.println("[CLIFF] Cannot move backward: table edge behind!");
+    stopMotors();
+    webSocket.broadcastTXT("{\"event\":\"cliff_alert\",\"side\":\"back\"}");
+    return;
+  }
+
   isMovingForward = false;
+  isMovingBackward = true;
   driveMotors(-motorSpeedPct, -motorSpeedPct);
 
   Serial.println("Moving Backward");
@@ -2404,6 +2579,7 @@ void moveBackward() {
 
 void moveLeft() {
   isMovingForward = false;
+  isMovingBackward = false;
   driveMotors(-motorSpeedPct, motorSpeedPct);
 
   Serial.println("Moving Left");
@@ -2415,6 +2591,7 @@ void moveLeft() {
 
 void moveRight() {
   isMovingForward = false;
+  isMovingBackward = false;
   driveMotors(motorSpeedPct, -motorSpeedPct);
 
   Serial.println("Moving Right");
@@ -2426,6 +2603,7 @@ void moveRight() {
 
 void stopMotors() {
   isMovingForward = false;
+  isMovingBackward = false;
 
   // Active brake (both inputs HIGH) stops faster than coasting — matters for the obstacle brake
   ledcWrite(MOTOR_IN1, 255);
@@ -2461,14 +2639,3 @@ void forkWrite(int deg) {
   Serial.printf("Fork angle: %d\n", forkAngle);
 }
 
-// ULT/nFAULT goes LOW on over-current, over-temperature or VM under-voltage.
-// Reports each new fault once to Serial and to the PC.
-void checkMotorFault() {
-  bool fault = digitalRead(MOTOR_FAULT) == LOW;
-  if (fault && !motorFaultActive) {
-    Serial.println("[MOTOR] DRV8833 fault (over-current / over-heat / low battery)");
-    String alert = "{\"event\":\"motor_fault\"}";
-    webSocket.broadcastTXT(alert);
-  }
-  motorFaultActive = fault;
-}

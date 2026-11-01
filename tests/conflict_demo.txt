@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 time.sleep(10.5)
+=======
+time.sleep(3.5)
+>>>>>>> friend-changes

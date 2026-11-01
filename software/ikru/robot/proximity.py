@@ -15,7 +15,8 @@ class ProximityMonitor:
     DANGER_THRESHOLD_CM = 10.0
     CAUTION_THRESHOLD_CM = 30.0
 
-    def __init__(self, robot_controller, idle_manager=None, poll_interval=0.25):
+    # 0.1 s is cheap: get_sensors() reads the controller's streamed cache, not the network
+    def __init__(self, robot_controller, idle_manager=None, poll_interval=0.1):
         self.robot = robot_controller
         self.idle_manager = idle_manager
         self.poll_interval = poll_interval
@@ -27,6 +28,8 @@ class ProximityMonitor:
         self._lock = threading.Lock()
         self.last_danger_time = 0
         self.last_caution_time = 0
+        self.front_cliff = False
+        self.last_cliff_time = 0
 
     def start(self):
         """Starts the background ultrasonic proximity monitoring thread."""
@@ -60,6 +63,11 @@ class ProximityMonitor:
         with self._lock:
             return self.current_distance_cm
 
+    def is_cliff(self):
+        """True while the front cliff sensor sees a table edge."""
+        with self._lock:
+            return self.front_cliff
+
     def get_zone(self):
         """Returns the current proximity zone ('DANGER', 'CAUTION', or 'CLEAR')."""
         with self._lock:
@@ -70,6 +78,8 @@ class ProximityMonitor:
         dist = self.get_distance()
         zone = self.get_zone()
 
+        if self.is_cliff():
+            return "[Cliff Sensor: DANGER! You are at the edge of the table and nearly fell off. You stopped and backed away.]"
         if dist < 0 or dist > 350.0:
             return "[Proximity Sensor: Path clear (>100 cm)]"
         
@@ -79,6 +89,22 @@ class ProximityMonitor:
             return f"[Proximity Sensor: CAUTION! An object or hand is close at {dist:.1f} cm.]"
         else:
             return f"[Proximity Sensor: Path clear ({dist:.1f} cm)]"
+
+    def _cliff_reflex(self):
+        """Front edge: the firmware already braked and is reversing until the sensor sees table
+        again (no Wi-Fi round trip). The PC only adds the face and sound; the firmware ignores
+        STOP and moves until its escape finishes, so sending them here would do nothing."""
+        try:
+            self.robot.scared()
+            self.robot.gasp()
+        except Exception as e:
+            print(f"[Proximity] Cliff reaction error: {e}")
+        # Log after reacting: the reflex must never be skipped over a print (no emoji: cp1252 consoles raise)
+        reading = getattr(self.robot, "cliff_reading", None)
+        detail = ""
+        if isinstance(reading, tuple) and reading[0] is not None:
+            detail = f" (cliff sensor {reading[0]} cm, edge above {reading[1]} cm)"
+        print(f"\n[Proximity] CLIFF! Table edge ahead - the robot is backing away{detail}.")
 
     def _monitor_loop(self):
         while self.running:
@@ -90,12 +116,16 @@ class ProximityMonitor:
                 continue
 
             try:
-                # Query ESP32 ultrasonic distance
-                cm = self.robot.get_distance(timeout=0.6)
+                # Query ESP32 ultrasonic distance + front cliff sensor
+                cm, cliff = self.robot.get_sensors(timeout=0.6)
                 now = time.time()
 
                 with self._lock:
                     self.current_distance_cm = cm
+                    was_cliff = self.front_cliff
+                    if cliff is not None:   # keep the last state if the reply was lost
+                        self.front_cliff = cliff
+                    cliff = self.front_cliff
 
                     # Update Zone
                     if 0.0 < cm < self.DANGER_THRESHOLD_CM:
@@ -108,6 +138,14 @@ class ProximityMonitor:
                     old_zone = self.current_zone
                     self.current_zone = new_zone
                     paused = self.paused
+
+                # 0. CLIFF REFLEX — runs even while paused: falling off the table beats politeness
+                if cliff:
+                    # Once per edge, like the firmware's escape (it repeated every 2 s while the flag stayed on)
+                    if not was_cliff and now - self.last_cliff_time > 2.0:
+                        self.last_cliff_time = now
+                        self._cliff_reflex()
+                    continue
 
                 # Skip physical reflexes while paused (user is talking / IKRU is speaking).
                 # Distance & zone are still updated so the LLM sees fresh sensor context.

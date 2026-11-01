@@ -62,6 +62,9 @@ class Locomotion:
         except Exception:
             return -1.0
 
+    def cliff_ahead(self):
+        return bool(self.proximity_monitor and self.proximity_monitor.is_cliff())
+
     def sense(self):
         """Reads the ultrasonic sensor and feeds it to the world model. Returns (cm, surprise)."""
         dist = self.read_distance()
@@ -99,20 +102,23 @@ class Locomotion:
         """Short forward scoot, watching the ultrasonic sensor and the user. Returns cm moved."""
         stop_cm = self.cfg["roam_stop_cm"]
         d = self.read_distance()
-        if 0.0 < d < stop_cm:
+        if 0.0 < d < stop_cm or self.cliff_ahead():
             return 0.0
         t0 = time.time()
+        cliff = False
         try:
             self.robot.send("FORWARD")
             while time.time() - t0 < duration:
-                if self.should_yield():
+                cliff = self.cliff_ahead()
+                if self.should_yield() or cliff:
                     break
                 d = self.read_distance()
                 if 0.0 < d < stop_cm:
                     break
                 time.sleep(0.05)
         finally:
-            self.stop()
+            if not cliff:   # at an edge the firmware is backing away; no point sending STOP
+                self.stop()
         moved = (time.time() - t0) * self.cfg["forward_cm_per_s"]
         self.world.apply_forward(moved)
         return moved

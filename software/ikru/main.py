@@ -411,7 +411,8 @@ def main():
             robot.setup_status("Opening eyes")
             vision = VisionReceiver(cam_ip=target_cam_ip, show_window=True)
             vision.start()
-            vlm = VLMClient(model=VLM_MODEL)
+            vlm = VLMClient(model=VLM_MODEL, keep_alive=LLM_KEEP_ALIVE)
+            threading.Thread(target=vlm.warm_up, daemon=True).start()
             print("[Vision] System ready.")
         except Exception as e:
             print(f"[Vision] Could not start vision receiver: {e}")
@@ -600,7 +601,9 @@ def main():
                 jpeg_bytes = vision.buffer.get_jpeg_bytes()
                 if jpeg_bytes:
                     print("[Vision] Querying VLM for visual observation...")
-                    visual_context = vlm.describe_scene(jpeg_bytes)
+                    t_vlm = time.time()
+                    visual_context = vlm.describe_scene(jpeg_bytes, question=user_input)
+                    print(f"  [Timing] VLM {int((time.time() - t_vlm) * 1000)}ms")
                     if visual_context:
                         print(f"[Vision] Context: {visual_context}")
 
