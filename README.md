@@ -141,6 +141,22 @@ Interactive UML and data-flow diagrams are in [`docs/diagrams/`](docs/diagrams/)
 
 A parts list with approximate costs is in the project report.
 
+### 4.1 Body PCB (KiCad)
+
+A plug-in carrier board for the body: the ESP32 DevKit and the DRV8833 plug into sockets, and the OLED, three ultrasonic sensors, speaker, motors and both buck converters connect through labelled solder holes. Pins follow `firmware/controller/controller.ino`. The motor supply has its own ground track, joined to the logic ground at a single point.
+
+**Schematic**
+
+![IKRU schematic](IKRU-PCB/IKRU-SCH-preview-1.png)
+
+**PCB layout**
+
+![IKRU PCB](IKRU-PCB/IKRU-PCB-preview.png)
+
+**3D preview video:** [IKRU-PCB/pcb-3d-preview.mp4](IKRU-PCB/pcb-3d-preview.mp4)
+
+Open `IKRU-PCB/IKRU-PCB.kicad_pro` in KiCad 10. `build_sch.py` and `build_pcb.py` regenerate the schematic and the board (run with KiCad's bundled Python). The servo and the ESP32-CAM are not on the board yet.
+
 ---
 
 ## 5. Quick Start
@@ -446,6 +462,7 @@ PROJECT-IKRU/
 ├── firmware/
 │   ├── controller/            # ESP32 body: motors, OLED face, sonar, WebSocket
 │   └── head/                  # ESP32-CAM: access point + UDP video
+├── IKRU-PCB/                  # KiCad schematic + body PCB, previews, 3D video
 ├── tests/                     # pytest suites and hardware diagnostics
 ├── trial/offline_speech_recognition/   # isolated speech-recognition test bench
 ├── data/                      # memory, sequences, local models (git-ignored weights)
